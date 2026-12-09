@@ -1,0 +1,45 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "配置定位数据库",
+        "data": {
+          "url": "数据库连接 URL",
+          "table": "表名",
+          "time": "时间字段",
+          "lat": "纬度字段",
+          "lon": "经度字段",
+          "accuracy": "精度字段（可空）",
+          "unit": "时间格式",
+          "timezone": "数据库时区"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "无法读取数据库"
+    },
+    "abort": {
+      "single_instance_allowed": "仅支持一个实例"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "修改配置",
+        "data": {
+          "url": "数据库连接 URL",
+          "table": "表名",
+          "time": "时间字段",
+          "lat": "纬度字段",
+          "lon": "经度字段",
+          "accuracy": "精度字段（可空）",
+          "unit": "时间格式",
+          "timezone": "数据库时区"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "无法读取数据库"
+    }
+  }
+}

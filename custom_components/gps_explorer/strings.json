@@ -1,0 +1,45 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configure database",
+        "data": {
+          "url": "Database URL",
+          "table": "Table",
+          "time": "Time column",
+          "lat": "Latitude column",
+          "lon": "Longitude column",
+          "accuracy": "Accuracy column (optional)",
+          "unit": "Time format",
+          "timezone": "Database timezone"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot read database"
+    },
+    "abort": {
+      "single_instance_allowed": "Only one instance supported"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Edit settings",
+        "data": {
+          "url": "Database URL",
+          "table": "Table",
+          "time": "Time column",
+          "lat": "Latitude column",
+          "lon": "Longitude column",
+          "accuracy": "Accuracy column (optional)",
+          "unit": "Time format",
+          "timezone": "Database timezone"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot read database"
+    }
+  }
+}

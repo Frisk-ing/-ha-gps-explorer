@@ -1,0 +1,18 @@
+{
+  "domain": "gps_explorer",
+  "name": "GPS Explorer",
+  "version": "1.0.0",
+  "config_flow": true,
+  "documentation": "https://github.com/Frisk-ing/-ha-gps-explorer",
+  "issue_tracker": "https://github.com/Frisk-ing/-ha-gps-explorer/issues",
+  "codeowners": [],
+  "requirements": [
+    "PyMySQL==1.1.1"
+  ],
+  "iot_class": "local_polling",
+  "dependencies": [
+    "frontend",
+    "http",
+    "websocket_api"
+  ]
+}

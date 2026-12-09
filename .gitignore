@@ -1,0 +1,7 @@
+*.csv
+*.db
+*.sqlite*
+.env*
+*.log
+__pycache__/
+.storage/
