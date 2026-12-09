@@ -3,10 +3,18 @@ from pathlib import Path
 from homeassistant.components import websocket_api, frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.loader import async_get_integration
 import logging
 DOMAIN = "gps_explorer"
+
+async def _asset_url(hass):
+    integration = await async_get_integration(hass, DOMAIN)
+    return f"/gps_explorer_assets/{integration.version}"
+
 async def async_setup(hass, config):
-    await hass.http.async_register_static_paths([StaticPathConfig("/gps_explorer_assets", str(Path(__file__).parent / "web"), False)])
+    await hass.http.async_register_static_paths([
+        StaticPathConfig(await _asset_url(hass), str(Path(__file__).parent / "web"), False)
+    ])
     @websocket_api.websocket_command({"type": "gps_explorer/data"})
     @websocket_api.async_response
     async def data(hass, connection, msg):
@@ -31,7 +39,19 @@ async def async_setup_entry(hass, entry):
     await c.async_config_entry_first_refresh()
     unsub = c.async_add_listener(lambda: None)
     hass.data.setdefault(DOMAIN, {}).update(coordinator=c, unsub=unsub)
-    frontend.async_register_built_in_panel(hass, component_name="custom", sidebar_title="定位分析", sidebar_icon="mdi:map-marker-path", frontend_url_path=DOMAIN, config={"_panel_custom":{"name":"gps-explorer-panel","module_url":"/gps_explorer_assets/panel.js","embed_iframe":False}}, require_admin=True)
+    frontend.async_register_built_in_panel(
+        hass,
+        component_name="custom",
+        sidebar_title="定位分析",
+        sidebar_icon="mdi:map-marker-path",
+        frontend_url_path=DOMAIN,
+        config={"_panel_custom": {
+            "name": "gps-explorer-panel",
+            "module_url": f"{await _asset_url(hass)}/panel.js",
+            "embed_iframe": False,
+        }},
+        require_admin=True,
+    )
     entry.async_on_unload(entry.add_update_listener(reload_entry))
     return True
 async def reload_entry(hass, entry):

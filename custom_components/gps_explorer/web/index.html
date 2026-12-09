@@ -50,6 +50,7 @@
 </div>
 <p class="muted">在线瓦片服务可以看到地图浏览区域及 IP。请选用坐标匹配且允许使用的服务。</p>
 <p id="basemapStatus" role="status"></p>
+<button id="retryBasemap" type="button" hidden>重试 OSM 底图</button>
 <label>开始日期 <input id="from" type="date"></label><label>结束日期 <input id="to" type="date"></label><label><input id="heat" type="checkbox" checked> 热力图</label><label><input id="track" type="checkbox" checked> 历史轨迹</label><label><input id="cluster" type="checkbox"> 定位点聚合</label><label><input id="stay" type="checkbox" checked> 停留事件</label><label>热力权重</label><select id="weight"><option value="sample">采样密度</option><option value="time">时间间隔加权（估算）</option></select><label>热力模式</label><select id="heatmode"><option value="adaptive">自适应热力</option><option value="grid">网格密度</option><option value="classic">原始热力</option></select><label>轨迹颜色</label><select id="linecolor"><option value="day">按日期</option><option value="plain">统一蓝色</option></select><button id="reset">全部日期</button><h3>指定时间查询（北京时间）</h3>
 <form id="queryForm">
     <input id="queryTime" type="datetime-local" step="1" aria-label="查询时间（北京时间）" required>

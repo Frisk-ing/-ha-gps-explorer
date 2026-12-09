@@ -1,6 +1,7 @@
 const STORAGE_KEY = 'gps-explorer.basemap';
 const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">反馈地图问题</a>';
+const MAX_PREVIEW_TILES = 64;
 
 function isHttpsLink(value) {
     try {
@@ -27,15 +28,47 @@ function isTileTemplate(value) {
     }
 }
 
-function createOsmLayer(options) {
-    const layer = L.tileLayer(OSM_URL, options);
+function drawPreview(tile, coords, previews) {
+    for (let zoom = coords.z; zoom >= 0; zoom--) {
+        const scale = 2 ** (coords.z - zoom);
+        const x = Math.floor(coords.x / scale);
+        const y = Math.floor(coords.y / scale);
+        const parent = previews.get(zoom + '/' + x + '/' + y);
+        if (!parent) continue;
+        const width = parent.width / scale;
+        const height = parent.height / scale;
+        tile.getContext('2d').drawImage(parent,
+            (coords.x % scale) * width, (coords.y % scale) * height, width, height,
+            0, 0, tile.width, tile.height);
+        tile.classList.add('leaflet-tile-loaded');
+        return true;
+    }
+    return false;
+}
+
+function createOsmLayer(options, isPaused) {
+    const layer = L.gridLayer(options);
     const pending = new WeakMap();
+    // Keep a few recently displayed canvases through a Leaflet view reset.
+    // These are visual placeholders while the browser handles HTTP caching normally.
+    const previews = new Map();
     // OSM can send an error image alongside HTTP 403. An img can load it successfully.
     layer.createTile = (coords, done) => {
         const tile = document.createElement('canvas');
         const size = layer.getTileSize();
         tile.width = size.x;
         tile.height = size.y;
+        const key = coords.z + '/' + coords.x + '/' + coords.y;
+        function retainTile() {
+            previews.delete(key);
+            previews.set(key, tile);
+            if (previews.size > MAX_PREVIEW_TILES) previews.delete(previews.keys().next().value);
+        }
+        if (drawPreview(tile, coords, previews)) retainTile();
+        if (isPaused()) {
+            queueMicrotask(() => done(null, tile));
+            return tile;
+        }
         const controller = new AbortController();
         const { signal } = controller;
         pending.set(tile, controller);
@@ -43,16 +76,19 @@ function createOsmLayer(options) {
         async function render() {
             let error;
             try {
-                const response = await fetch(layer.getTileUrl(coords), {
+                const response = await fetch(L.Util.template(OSM_URL, coords), {
                     credentials: 'omit',
                     headers: { Accept: 'image/png' },
                     referrerPolicy: options.referrerPolicy,
                     signal
                 });
-                if (!response.ok) throw new Error('HTTP ' + response.status);
+                if (!response.ok) throw Object.assign(new Error('HTTP ' + response.status), { status: response.status });
                 const bitmap = await createImageBitmap(await response.blob());
                 try {
-                    if (!signal.aborted) tile.getContext('2d').drawImage(bitmap, 0, 0, size.x, size.y);
+                    if (!signal.aborted) {
+                        tile.getContext('2d').drawImage(bitmap, 0, 0, size.x, size.y);
+                        retainTile();
+                    }
                 } finally {
                     bitmap.close();
                 }
@@ -67,7 +103,8 @@ function createOsmLayer(options) {
         render();
         return tile;
     };
-    layer.on('tileunload tileabort', ({ tile }) => pending.get(tile)?.abort());
+    layer.on('tileunload', ({ tile }) => pending.get(tile)?.abort());
+    layer.on('remove', () => previews.clear());
     return layer;
 }
 
@@ -79,6 +116,7 @@ export function setupBasemap(map) {
     const attributionUrlInput = document.getElementById('tileAttributionUrl');
     const maxZoomInput = document.getElementById('tileMaxZoom');
     const status = document.getElementById('basemapStatus');
+    const retry = document.getElementById('retryBasemap');
     const settings = { mode: 'none', url: '', attribution: '', attributionUrl: '', maxNativeZoom: 19 };
     let tileLayer;
     try {
@@ -106,6 +144,7 @@ export function setupBasemap(map) {
         tileLayer = undefined;
         custom.hidden = mode.value !== 'custom';
         status.textContent = '';
+        retry.hidden = true;
         if (mode.value === 'none') {
             save('none');
             return;
@@ -141,16 +180,48 @@ export function setupBasemap(map) {
             attribution: isOsm ? OSM_ATTRIBUTION : attribution.innerHTML,
             maxZoom: 19,
             maxNativeZoom: isOsm ? 19 : settings.maxNativeZoom,
+            updateWhenZooming: false,
+            updateWhenIdle: true,
             referrerPolicy: 'strict-origin-when-cross-origin'
         };
-        const layer = isOsm ? createOsmLayer(options) : L.tileLayer(url, options);
+        let loaded = 0;
+        let failed = 0;
+        let failureStatus;
+        let paused = false;
+        const layer = isOsm ? createOsmLayer(options, () => paused) : L.tileLayer(url, options);
         tileLayer = layer;
-        layer.once('tileerror', ({ error }) => {
-            if (tileLayer !== layer) return;
-            mode.value = 'none';
-            apply();
-            const detail = /^HTTP \d{3}$/.test(error?.message) ? '（' + error.message + '）' : '';
-            status.textContent = '瓦片加载失败' + detail + '，已切换到无底图。';
+        layer.on('loading', () => {
+            loaded = 0;
+            failed = 0;
+            failureStatus = undefined;
+        });
+        layer.on('tileload', () => { loaded++; });
+        layer.on('tileerror', ({ error }) => {
+            if (isOsm && [401, 403, 429].includes(error?.status)) {
+                mode.value = 'none';
+                apply();
+                status.textContent = 'OSM 瓦片加载失败（HTTP ' + error.status + '），已切换到无底图。';
+                return;
+            }
+            failed++;
+            failureStatus ??= error?.status;
+        });
+        layer.on('load', () => {
+            if (paused) return;
+            retry.hidden = !isOsm || !failed;
+            if (!failed) {
+                status.textContent = '';
+                return;
+            }
+            const detail = failureStatus ? '（HTTP ' + failureStatus + '）' : '';
+            if (loaded) {
+                status.textContent = '部分瓦片加载失败' + detail + '，已保留可用底图。';
+            } else if (isOsm) {
+                paused = true;
+                status.textContent = '本次 OSM 瓦片加载失败' + detail + '，已暂停在线请求。可缩小后重试。';
+            } else {
+                status.textContent = '瓦片加载失败，请检查自定义底图设置。';
+            }
         });
         save(mode.value);
         layer.addTo(map);
@@ -158,5 +229,6 @@ export function setupBasemap(map) {
 
     mode.addEventListener('change', apply);
     document.getElementById('applyBasemap').addEventListener('click', apply);
+    retry.addEventListener('click', apply);
     apply();
 }

@@ -15,7 +15,7 @@ Home Assistant 自定义集成，无需 Docker 加载项。
 ## 底图
 
 - **无底图**是默认选项。地图仍可缩放，并显示定位点、轨迹、热力图和查询结果，浏览器停止请求瓦片。
-- **OpenStreetMap** 使用官方 HTTPS 瓦片、浏览器常规缓存和可见署名。瓦片加载失败时，包括服务返回 403 的情况，面板会退回无底图。请遵守 [OpenStreetMap 瓦片使用政策](https://operations.osmfoundation.org/policies/tiles/)。
+- **OpenStreetMap** 使用官方 HTTPS 瓦片、浏览器常规缓存和可见署名。放大时先显示已有的低缩放级别瓦片，新瓦片到达后再更新细节。部分失败时保留可用的底图。如果一批瓦片全部失败，面板会暂停在线请求，可缩小后点击「重试 OSM 底图」。如果服务明确拒绝访问或限制频率（HTTP 401、403、429），面板会切换到无底图。[OpenStreetMap 瓦片使用政策](https://operations.osmfoundation.org/policies/tiles/)
 - **自定义 XYZ 瓦片**支持获准使用的 HTTPS 栅格瓦片，或与 Home Assistant 同源的服务路径。输入含 `{z}`、`{x}` 和 `{y}` 的模板、服务要求的署名及最大原生缩放级别，并按需填写 HTTPS 署名链接。点击「应用自定义底图」。底图设置保存在当前浏览器中，瓦片模板请使用适合公开给浏览器访问的地址。
 
 ## 功能
