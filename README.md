@@ -1,15 +1,35 @@
 # GPS Explorer for Home Assistant
 
-Private beta, version 1.0.0. No Docker add-on required.
+Home Assistant 自定义集成，无需 Docker 加载项。
 
 ## 安装
-HACS 自定义仓库选择 Integration，添加本仓库（私有仓库是否可访问取决于 HACS 的授权能力）。若无法访问，下载源码，将 custom_components/gps_explorer 复制到 HA /config/custom_components/，重启 HA 后添加 GPS Explorer 集成。
+
+在 HACS 的「自定义仓库」中添加本仓库，类别选择 Integration（集成）。打开 GPS Explorer 详情并下载，重启 Home Assistant 后，在「设置 → 设备与服务」添加 GPS Explorer。
+
+已有安装时，在 HACS 的 GPS Explorer 菜单中选「更新信息」（Update information），然后选「重新下载」（Redownload）。使用默认分支 `main`，下载后重启 Home Assistant 并刷新「定位分析」页面。现有集成配置可继续使用。[HACS 仪表板说明](https://www.hacs.xyz/docs/use/repositories/dashboard/)
 
 ## 配置
-支持 MySQL、MariaDB、SQLite。使用只读账号。连接示例：mysql://USER:PASSWORD@DB_HOST:3306/DB_NAME 或 sqlite:////config/location.db。配置表名、时间、经纬度、可选精度字段、时间格式及数据库时区。地图显示和查询使用 UTC+8。
+
+支持 MySQL、MariaDB 和 SQLite。使用只读账号，配置表名、时间、经纬度、可选精度字段、时间格式及数据库时区。地图显示和查询使用北京时间（UTC+8）。
+
+## 底图
+
+- **无底图**是默认选项。地图仍可缩放，并显示定位点、轨迹、热力图和查询结果，浏览器停止请求瓦片。
+- **OpenStreetMap** 使用官方 HTTPS 瓦片、浏览器常规缓存和可见署名。瓦片加载失败时，包括服务返回 403 的情况，面板会退回无底图。请遵守 [OpenStreetMap 瓦片使用政策](https://operations.osmfoundation.org/policies/tiles/)。
+- **自定义 XYZ 瓦片**支持获准使用的 HTTPS 栅格瓦片，或与 Home Assistant 同源的服务路径。输入含 `{z}`、`{x}` 和 `{y}` 的模板、服务要求的署名及最大原生缩放级别，并按需填写 HTTPS 署名链接。点击「应用自定义底图」。底图设置保存在当前浏览器中，瓦片模板请使用适合公开给浏览器访问的地址。
 
 ## 功能
-自适应热力、网格密度、原始热力、分段轨迹、聚合、日期筛选、回放、候选停留统计、最新点闪动及指定时间前后查询。每分钟全量读取缓存，播放时暂缓刷新。仅管理员可访问数据。最新点是最后上报位置。
+
+支持自适应热力、网格密度、原始热力、分段轨迹、定位点聚合、日期筛选、回放和最新点闪动。每分钟全量读取缓存，播放时暂缓刷新。最新点是最后上报位置。
+
+停留列表默认按开始时间倒序。指定时间查询会在历史记录中选中覆盖查询时刻的候选停留。没有覆盖该时刻的停留时，选中距查询时刻最近的停留。点击列表项可将地图移到该停留位置。
+
+指定时间查询分别显示严格早于查询时刻的最近点、时间相同的全部记录和严格晚于查询时刻的最近点。橙色、绿色和紫色标记分别对应查询前、精确匹配和查询后。时间标签和闪烁标记显示在热力图上方。重合点的标签集中显示，系统开启「减少动态效果」时保留静态标记。
 
 ## 隐私与限制
-不包含真实定位数据或数据库凭据。HA 本地配置保存连接信息，请保护配置备份。地图脚本及底图依赖第三方网络服务；尚未实现离线资源或坐标转换。仅支持单实例及单条混合数据流；多设备应使用独立表或视图。尚未在实际 HA 环境验证，请先备份并测试。候选停留不代表精确停留时长。
+
+定位数据由 Home Assistant 通过管理员 WebSocket 提供给面板。在线瓦片服务会收到瓦片编号、访问 IP 和适用的浏览器来源信息，可据此推断当前浏览区域。无底图模式仍从第三方 CDN 加载 Leaflet 等前端资源。Home Assistant 本地配置保存数据库连接信息，请保护配置备份。
+
+地图使用 Web Mercator（EPSG:3857）投影，标准 OSM 底图使用 WGS84 经纬度。源数据为 GCJ-02 或 BD-09 时，请先在本地转换为 WGS84，再与 OSM 或同坐标系的 XYZ 瓦片叠加。坐标系不匹配会造成点位偏移。
+
+集成支持单实例及单条数据流。多设备应使用独立表或视图。候选停留时长依据采样记录估算。

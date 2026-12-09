@@ -1,24 +1,183 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GPS Explorer</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"><link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"><style>
 *{box-sizing:border-box}body{margin:0;background:#17212c;color:#e7edf5;font:14px system-ui,sans-serif}header{padding:12px 16px;background:#202e3c;display:flex;gap:24px;flex-wrap:wrap}main{display:grid;grid-template-columns:290px 1fr;height:calc(100dvh - 65px)}aside{overflow:auto;padding:14px;background:#202e3c}section{display:flex;flex-direction:column;min-width:0}#map{flex:1;min-height:300px}footer{padding:12px;background:#202e3c}input,select,button{font:inherit;background:#304355;color:#fff;border:1px solid #526579;border-radius:5px;padding:6px;margin:4px 0}input[type=date],input[type=datetime-local],select{max-width:100%}label{display:block;margin-top:6px}button{cursor:pointer}#scrub{width:55%}.muted{color:#a9b9c8;font-size:12px}.stay{padding:8px;border-bottom:1px solid #455565;cursor:pointer}.live-dot{background:#00e5ff;border:3px solid white;border-radius:50%;box-shadow:0 0 0 6px #00e5ff55;animation:pulse 1.4s infinite}@keyframes pulse{50%{box-shadow:0 0 0 14px #00e5ff00;opacity:.65}}@media(max-width:650px){main{display:flex;flex-direction:column;height:auto}aside{max-height:36vh}section{height:60vh}}
-</style></head><body><header><b>GPS EXPLORER</b><span id="sync">数据库加载中</span><span id="stats"></span></header><main><aside><b>筛选与图层</b><label>开始日期 <input id="from" type="date"></label><label>结束日期 <input id="to" type="date"></label><label><input id="heat" type="checkbox" checked> 热力图</label><label><input id="track" type="checkbox" checked> 历史轨迹</label><label><input id="cluster" type="checkbox"> 定位点聚合</label><label><input id="stay" type="checkbox" checked> 停留事件</label><label>热力权重</label><select id="weight"><option value="sample">采样密度</option><option value="time">时间间隔加权（估算）</option></select><label>热力模式</label><select id="heatmode"><option value="adaptive">自适应热力</option><option value="grid">网格密度</option><option value="classic">原始热力</option></select><label>轨迹颜色</label><select id="linecolor"><option value="day">按日期</option><option value="plain">统一蓝色</option></select><button id="reset">全部日期</button><h3>指定时间查询（北京时间）</h3><input id="queryTime" type="datetime-local" step="1"><button id="query">查询前后点位</button><button id="live">定位最新点</button><div id="queryResult"></div><h3>停留事件</h3><div id="stayList"></div><p class="muted">停留为候选估算：100米、10分钟、最大采样间隔30分钟。在线底图及脚本来自第三方；坐标系需与底图匹配。</p></aside><section><div id="map"></div><footer><button id="play">▶ 播放</button><input id="scrub" type="range" min="0" max="1000" value="0"><select id="speed"><option value="1">1×</option><option value="10">10×</option><option value="60" selected>60×</option><option value="360">360×</option></select><div id="clock"></div></footer></section></main><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script><script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script><script>
+
+#map.leaflet-container{background:#d5dde3}
+#customBasemap input[type=text]{width:100%}
+#tileMaxZoom{width:5rem}
+#basemapStatus:empty,#stayStatus:empty{display:none}
+#stayList{position:relative;max-height:260px;overflow:auto}
+.stay{display:block;width:100%;text-align:left;border:0;border-radius:0;margin:0}
+.stay[aria-current="true"]{background:#225376;box-shadow:inset 3px 0 #72ceff}
+.query-before{--query-color:#ff9800;--pin-size:30px;--pulse-delay:0s}
+.query-exact{--query-color:#27df9c;--pin-size:18px;--pulse-delay:-.5s}
+.query-after{--query-color:#c77dff;--pin-size:42px;--pulse-delay:-1s}
+.query-pin::before,.query-pin::after{
+    content:"";position:absolute;left:0;top:0;width:var(--pin-size);height:var(--pin-size);
+    border:3px solid var(--query-color);border-radius:50%;transform:translate(-50%,-50%);
+}
+.query-pin::before{box-shadow:0 0 0 1px #142335,inset 0 0 0 1px #142335}
+.query-pin::after{animation:query-pulse 1.5s ease-out infinite;animation-delay:var(--pulse-delay)}
+@keyframes query-pulse{
+    from{opacity:1;transform:translate(-50%,-50%) scale(1)}
+    to{opacity:0;transform:translate(-50%,-50%) scale(1.65)}
+}
+.query-labels{
+    position:absolute;bottom:27px;left:0;transform:translateX(-50%);
+    display:grid;gap:2px;width:max-content
+}
+.query-label{
+    color:#fff;background:#17212c;border-left:4px solid var(--query-color);
+    border-radius:3px;padding:2px 5px;font-size:11px;white-space:nowrap
+}
+@media(prefers-reduced-motion:reduce){.query-pin::after{animation:none;display:none}}
+</style></head><body><header><b>GPS EXPLORER</b><span id="sync">数据库加载中</span><span id="stats"></span></header><main><aside><b>筛选与图层</b>
+<label for="basemap">底图</label>
+<select id="basemap">
+    <option value="none">无底图</option>
+    <option value="osm">OpenStreetMap</option>
+    <option value="custom">自定义 XYZ 瓦片</option>
+</select>
+<div id="customBasemap" hidden>
+    <label for="tileUrl">瓦片模板（HTTPS 或同源路径，含 {z}、{x}、{y}）</label>
+    <input id="tileUrl" type="text" autocomplete="off" spellcheck="false">
+    <label for="tileAttribution">地图署名</label>
+    <input id="tileAttribution" type="text" autocomplete="off">
+    <label for="tileAttributionUrl">署名链接（HTTPS，可选）</label>
+    <input id="tileAttributionUrl" type="text" autocomplete="off" spellcheck="false">
+    <label for="tileMaxZoom">最大原生缩放级别</label>
+    <input id="tileMaxZoom" type="number" value="19" min="0" max="19" required>
+    <button id="applyBasemap" type="button">应用自定义底图</button>
+</div>
+<p class="muted">在线瓦片服务可以看到地图浏览区域及 IP。请选用坐标匹配且允许使用的服务。</p>
+<p id="basemapStatus" role="status"></p>
+<label>开始日期 <input id="from" type="date"></label><label>结束日期 <input id="to" type="date"></label><label><input id="heat" type="checkbox" checked> 热力图</label><label><input id="track" type="checkbox" checked> 历史轨迹</label><label><input id="cluster" type="checkbox"> 定位点聚合</label><label><input id="stay" type="checkbox" checked> 停留事件</label><label>热力权重</label><select id="weight"><option value="sample">采样密度</option><option value="time">时间间隔加权（估算）</option></select><label>热力模式</label><select id="heatmode"><option value="adaptive">自适应热力</option><option value="grid">网格密度</option><option value="classic">原始热力</option></select><label>轨迹颜色</label><select id="linecolor"><option value="day">按日期</option><option value="plain">统一蓝色</option></select><button id="reset">全部日期</button><h3>指定时间查询（北京时间）</h3>
+<form id="queryForm">
+    <input id="queryTime" type="datetime-local" step="1" aria-label="查询时间（北京时间）" required>
+    <button type="submit">查询前后点位</button>
+    <button id="clearQuery" type="button" hidden>清除查询</button>
+</form>
+<button id="live" type="button">定位最新点</button>
+<div id="queryResult" aria-live="polite"></div>
+<h3>停留事件</h3>
+<p id="stayStatus" class="muted"></p>
+<div id="stayList"></div>
+<p class="muted">停留为候选估算，按 100 米、至少 10 分钟、最大采样间隔 30 分钟计算。</p></aside><section><div id="map"></div><footer><button id="play">▶ 播放</button><input id="scrub" type="range" min="0" max="1000" value="0"><select id="speed"><option value="1">1×</option><option value="10">10×</option><option value="60" selected>60×</option><option value="360">360×</option></select><div id="clock"></div></footer></section></main><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script><script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script><script type="module">
+import { setupBasemap } from './map-options.js';
+import { nearestStayIndex, queryPoints, setupQueryLayer } from './time-query.js';
+
+const newestFirst = stays => [...stays].sort((a, b) => b[0] - a[0]);
 function getData(){return new Promise((resolve,reject)=>{let id=Math.random().toString(36),timer;function receive(e){if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='gps-response'||e.data.id!==id)return;clearTimeout(timer);window.removeEventListener('message',receive);e.data.error?reject(Error(e.data.error)):resolve(e.data.data)}window.addEventListener('message',receive);timer=setTimeout(()=>{window.removeEventListener('message',receive);reject(Error('HA 请求超时'))},30000);parent.postMessage({type:'gps-request',id},location.origin)})}
-(async()=>{let DATA=await getData();const $=id=>document.getElementById(id),date=t=>new Date(t+28800000).toISOString().slice(0,10),fmt=t=>new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}),colors=['#1677ff','#ec6c36','#9b59b6','#00a789','#d19c18','#d1497d'];let pts=DATA.points,stays=DATA.stays,filtered=[],heatLayer,trackLayer,clusterLayer,stayLayer,marker,liveMarker,playing=false,lastFrame=0,playTime=0;
-const map=L.map('map',{preferCanvas:true}).setView([0,0],2);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19}).addTo(map);const canvas=L.canvas({padding:.4}),queryLayer=L.layerGroup().addTo(map);
+(async()=>{let DATA=await getData();const $=id=>document.getElementById(id),date=t=>new Date(t+28800000).toISOString().slice(0,10),fmt=t=>new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}),colors=['#1677ff','#ec6c36','#9b59b6','#00a789','#d19c18','#d1497d'];let pts=DATA.points,stays=newestFirst(DATA.stays),filtered=[],heatLayer,trackLayer,clusterLayer,stayLayer,marker,liveMarker,playing=false,lastFrame=0,playTime=0;
+const map = L.map('map', { preferCanvas: true, maxZoom: 19 }).setView([0, 0], 2);
+const canvas = L.canvas({ padding: .4 });
+const queryTimestamp = time => time % 1000
+    ? fmt(time) + '.' + String(time % 1000).padStart(3, '0')
+    : fmt(time);
+const drawQuery = setupQueryLayer(map, queryTimestamp);
+let queryTime = null;
 let first=pts.length?date(pts[0][0]):date(Date.now()),last=pts.length?date(pts.at(-1)[0]):first;
 function dates(){for(let id of ['from','to']){$(id).min=first;$(id).max=last}}dates();$('from').value=first;$('to').value=last;
 function fit(p){if(p.length)map.fitBounds(p.map(x=>[x[1],x[2]]),{padding:[25,25],maxZoom:17})}
 function live(){if(!pts.length){if(liveMarker){liveMarker.remove();liveMarker=null}return}let p=pts.at(-1);if(!liveMarker)liveMarker=L.marker([p[1],p[2]],{icon:L.divIcon({className:'live-dot',iconSize:[20,20]}),zIndexOffset:2000}).addTo(map);else liveMarker.setLatLng([p[1],p[2]]);liveMarker.bindPopup('最新记录 '+fmt(p[0]))}
 $('live').onclick=()=>{if(pts.length){let p=pts.at(-1);map.setView([p[1],p[2]],16);liveMarker.openPopup()}};
-$('query').onclick=()=>{let t=Date.parse($('queryTime').value+'+08:00');if(!Number.isFinite(t))return;queryLayer.clearLayers();let before=null,after=null,exact=[];for(let p of pts){if(p[0]<t)before=p;else if(p[0]===t)exact.push(p);else{after=p;break}}let found=[];$('queryResult').textContent='';for(let [label,p,color] of [['前',before,'#ff9800'],...exact.map(p=>['精确匹配',p,'#00cc88']),['后',after,'#c77dff']]){let el=document.createElement('div');el.textContent=label+'：'+(p?fmt(p[0])+' · 相差 '+Math.abs(p[0]-t)/1000+' 秒':'无记录');$('queryResult').append(el);if(p){found.push(p);L.circleMarker([p[1],p[2]],{radius:12,color,weight:4,fillOpacity:.8}).bindPopup(el.textContent).addTo(queryLayer)}}fit(found)};
+function renderQuery(fitMap) {
+    const results = queryTime === null ? [] : queryPoints(pts, queryTime);
+    const entries = results.map(({ label, point }) => {
+        const entry = document.createElement('div');
+        entry.textContent = label + '：' + (point
+            ? queryTimestamp(point[0]) + ' · 相差 ' + Math.abs(point[0] - queryTime) / 1000 + ' 秒'
+            : '无记录');
+        return entry;
+    });
+    $('queryResult').replaceChildren(...entries);
+    $('clearQuery').hidden = queryTime === null;
+    drawQuery(results);
+    const coordinates = results.filter(result => result.point).map(result => result.point.slice(1, 3));
+    if (fitMap && coordinates.length) {
+        map.closePopup();
+        map.fitBounds(coordinates, {
+            paddingTopLeft: [28, 105],
+            paddingBottomRight: [28, 28],
+            maxZoom: 17,
+            animate: false
+        });
+    }
+}
+
+function staysInRange() {
+    const from = $('from').value;
+    const to = $('to').value;
+    return stays.filter(([start, end]) => date(end) >= from && date(start) <= to);
+}
+
+function stayLabel(stay) {
+    return fmt(stay[0]) + ' · ' + Math.round((stay[1] - stay[0]) / 60000) + ' 分钟';
+}
+
+function renderStayList(visibleStays) {
+    const list = $('stayList');
+    const status = $('stayStatus');
+    list.replaceChildren();
+    status.textContent = '';
+    if (!$('stay').checked) return;
+    const candidates = queryTime === null ? visibleStays : stays;
+    const nearest = queryTime === null ? -1 : nearestStayIndex(candidates, queryTime);
+    if (nearest >= 0) {
+        const [start, end] = candidates[nearest];
+        status.textContent = start <= queryTime && queryTime <= end
+            ? '已定位到覆盖查询时间的候选停留'
+            : '已定位到离查询时间最近的候选停留';
+    } else if (!candidates.length) {
+        status.textContent = '暂无候选停留';
+    }
+    const firstRow = Math.max(0, nearest - 20);
+    let selectedRow;
+    for (const [offset, stay] of candidates.slice(firstRow, firstRow + 80).entries()) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'stay';
+        row.textContent = stayLabel(stay);
+        row.onclick = () => map.setView([stay[2], stay[3]], 16);
+        if (firstRow + offset === nearest) {
+            row.setAttribute('aria-current', 'true');
+            selectedRow = row;
+        }
+        list.append(row);
+    }
+    list.scrollTop = selectedRow ? selectedRow.offsetTop - 40 : 0;
+}
+
+$('queryForm').addEventListener('submit', event => {
+    event.preventDefault();
+    const time = Date.parse($('queryTime').value + '+08:00');
+    if (!Number.isFinite(time)) return;
+    queryTime = time;
+    renderQuery(true);
+    renderStayList(staysInRange());
+});
+$('clearQuery').onclick = () => {
+    queryTime = null;
+    renderQuery(false);
+    renderStayList(staysInRange());
+};
 function heat(){if(heatLayer){heatLayer.remove();heatLayer=null}if(!$('heat').checked||!filtered.length)return;let mode=$('heatmode').value,z=map.getZoom(),arr=filtered.map((p,i)=>[p[1],p[2],$('weight').value==='sample'?1:Math.min(1,Math.max(.03,(i+1<filtered.length&&filtered[i+1][0]-p[0]<1800000?filtered[i+1][0]-p[0]:60000)/1800000))]);if(mode==='grid'){let cell=Math.max(10,Math.min(52,Math.round(28+(12-z)*2))),bins=new Map();for(let p of arr){let q=map.project([p[0],p[1]],z),x=Math.floor(q.x/cell),y=Math.floor(q.y/cell),key=x+','+y,b=bins.get(key)||{x,y,n:0,w:0};b.n++;b.w+=p[2];bins.set(key,b)}let max=1;for(let b of bins.values())max=Math.max(max,b.w);heatLayer=L.layerGroup();for(let b of bins.values()){let v=Math.log1p(b.w)/Math.log1p(max),color=v>.8?'#d7191c':v>.6?'#fdae61':v>.4?'#ffffbf':v>.2?'#a6d96a':'#2b83ba';L.rectangle([map.unproject([b.x*cell,b.y*cell],z),map.unproject([(b.x+1)*cell,(b.y+1)*cell],z)],{color:'#fff',weight:.35,fillColor:color,fillOpacity:.62+.26*v}).bindPopup('定位点：'+b.n).addTo(heatLayer)}heatLayer.addTo(map)}else{let radius=mode==='classic'?20:Math.max(5,Math.min(24,Math.round(8+(z-8)*1.8)));heatLayer=L.heatLayer(arr,{radius,blur:mode==='classic'?17:Math.max(3,Math.round(radius*.58)),maxZoom:mode==='classic'?16:19,minOpacity:mode==='classic'?.2:.08,max:mode==='classic'?1:Math.max(2,12-Math.max(0,z-9)*1.25)}).addTo(map)}}
-function update(){live();for(let l of [trackLayer,clusterLayer,stayLayer])if(l)l.remove();let from=$('from').value,to=$('to').value;if(from>to){$('to').value=from;to=from}filtered=pts.filter(p=>date(p[0])>=from&&date(p[0])<=to);let ss=stays.filter(s=>date(s[0])>=from&&date(s[0])<=to);$('stats').textContent=filtered.length+' 点 · '+new Set(filtered.map(p=>date(p[0]))).size+' 天 · '+ss.length+' 次候选停留 · '+Math.round(ss.reduce((a,s)=>a+s[1]-s[0],0)/60000)+' 分钟';heat();
+function update(){live();for(let l of [trackLayer,clusterLayer,stayLayer])if(l)l.remove();let from=$('from').value,to=$('to').value;if(from>to){$('to').value=from;to=from}filtered=pts.filter(p=>date(p[0])>=from&&date(p[0])<=to);let ss=staysInRange();$('stats').textContent=filtered.length+' 点 · '+new Set(filtered.map(p=>date(p[0]))).size+' 天 · '+ss.length+' 次候选停留 · '+Math.round(ss.reduce((a,s)=>a+s[1]-s[0],0)/60000)+' 分钟';heat();
 if($('track').checked){trackLayer=L.layerGroup();let seg=[];function flush(){if(seg.length>1){let i=Math.abs(Math.floor((Date.parse(date(seg[0][0]))-Date.parse(first))/86400000));L.polyline(seg.map(p=>[p[1],p[2]]),{color:$('linecolor').value==='plain'?'#2679ee':colors[i%colors.length],weight:2.5,opacity:.78,renderer:canvas}).addTo(trackLayer)}seg=[]}for(let p of filtered){let prev=seg.at(-1);if(prev&&(date(prev[0])!==date(p[0])||p[0]-prev[0]>1800000||map.distance([prev[1],prev[2]],[p[1],p[2]])>Math.max(1500,(p[0]-prev[0])/1000*60)))flush();seg.push(p)}flush();trackLayer.addTo(map)}
 if($('cluster').checked){clusterLayer=L.markerClusterGroup({chunkedLoading:true,showCoverageOnHover:false,disableClusteringAtZoom:17});clusterLayer.addLayers(filtered.map(p=>L.marker([p[1],p[2]]).bindPopup(fmt(p[0])+' · 精度 '+p[3]+' 米')));map.addLayer(clusterLayer)}
-$('stayList').textContent='';if($('stay').checked){stayLayer=L.layerGroup();ss.forEach((s,i)=>{let m=Math.round((s[1]-s[0])/60000),label=fmt(s[0])+' · '+m+' 分钟';L.circleMarker([s[2],s[3]],{radius:7,color:'#d94c35',fillColor:'#ffbd63',fillOpacity:.85}).bindPopup(label).addTo(stayLayer);if(i<80){let el=document.createElement('div');el.className='stay';el.textContent=label;el.onclick=()=>map.setView([s[2],s[3]],16);$('stayList').append(el)}});stayLayer.addTo(map)}
+if ($('stay').checked) {
+    stayLayer = L.layerGroup();
+    for (const stay of ss) {
+        L.circleMarker([stay[2], stay[3]], {
+            radius: 7, color: '#d94c35', fillColor: '#ffbd63', fillOpacity: .85
+        }).bindPopup(stayLabel(stay)).addTo(stayLayer);
+    }
+    stayLayer.addTo(map);
+}
+renderStayList(ss);
 playing=false;$('play').textContent='▶ 播放';if(!filtered.length){if(marker){marker.remove();marker=null}$('clock').textContent='无记录';return}playTime=filtered[0][0];position()}
 function position(){if(!filtered.length)return;let lo=0,hi=filtered.length-1;while(lo<hi){let m=(lo+hi+1)>>1;if(filtered[m][0]<=playTime)lo=m;else hi=m-1}let p=filtered[lo];if(!marker)marker=L.circleMarker([p[1],p[2]],{radius:10,color:'#fff',weight:3,fillColor:'#2878ef',fillOpacity:1}).addTo(map);else marker.setLatLng([p[1],p[2]]);$('clock').textContent=fmt(playTime)+' · 最近采样 '+fmt(p[0]);$('scrub').value=Math.round((playTime-filtered[0][0])/Math.max(1,filtered.at(-1)[0]-filtered[0][0])*1000)}
 let raf;function tick(now){if(!playing)return;if(lastFrame)playTime+=(now-lastFrame)*Number($('speed').value);lastFrame=now;if(playTime>=filtered.at(-1)[0]){playTime=filtered.at(-1)[0];playing=false;$('play').textContent='▶ 播放'}position();if(playing)raf=requestAnimationFrame(tick)}
-$('play').onclick=()=>{if(!filtered.length)return;cancelAnimationFrame(raf);playing=!playing;$('play').textContent=playing?'❚❚ 暂停':'▶ 播放';lastFrame=0;if(playing){if(playTime>=filtered.at(-1)[0])playTime=filtered[0][0];raf=requestAnimationFrame(tick)}};$('scrub').oninput=e=>{if(!filtered.length)return;playTime=filtered[0][0]+Number(e.target.value)/1000*(filtered.at(-1)[0]-filtered[0][0]);position()};for(let id of ['from','to','heat','track','cluster','stay','weight','linecolor','heatmode'])$(id).addEventListener('change',update);$('reset').onclick=()=>{$('from').value=first;$('to').value=last;update();fit(pts)};map.on('zoomend',heat);$('sync').textContent='数据库已连接';update();fit(pts);
-setInterval(async()=>{try{let d=await getData();if(d.revision===DATA.revision){$('sync').textContent='数据库已连接';return}if(playing)return;let follow=$('to').value===last;DATA=d;pts=d.points;stays=d.stays;if(pts.length){first=date(pts[0][0]);last=date(pts.at(-1)[0]);dates();if(follow)$('to').value=last}update();$('sync').textContent='已同步 '+new Date().toLocaleTimeString()}catch(e){$('sync').textContent='同步失败，保留旧数据'}},60000);
+$('play').onclick=()=>{if(!filtered.length)return;cancelAnimationFrame(raf);playing=!playing;$('play').textContent=playing?'❚❚ 暂停':'▶ 播放';lastFrame=0;if(playing){if(playTime>=filtered.at(-1)[0])playTime=filtered[0][0];raf=requestAnimationFrame(tick)}};$('scrub').oninput=e=>{if(!filtered.length)return;playTime=filtered[0][0]+Number(e.target.value)/1000*(filtered.at(-1)[0]-filtered[0][0]);position()};for(let id of ['from','to','heat','track','cluster','stay','weight','linecolor','heatmode'])$(id).addEventListener('change',update);$('reset').onclick=()=>{$('from').value=first;$('to').value=last;update();fit(pts)};map.on('zoomend',heat);$('sync').textContent='数据库已连接';update();fit(pts);setupBasemap(map);
+setInterval(async()=>{try{let d=await getData();if(d.revision===DATA.revision){$('sync').textContent='数据库已连接';return}if(playing)return;let follow=$('to').value===last;DATA=d;pts=d.points;stays=newestFirst(d.stays);if(pts.length){first=date(pts[0][0]);last=date(pts.at(-1)[0]);dates();if(follow)$('to').value=last}update();if(queryTime!==null)renderQuery(false);$('sync').textContent='已同步 '+new Date().toLocaleTimeString()}catch(e){$('sync').textContent='同步失败，保留旧数据'}},60000);
 })().catch(e=>{document.getElementById('sync').textContent=e.message});
 </script></body></html>
