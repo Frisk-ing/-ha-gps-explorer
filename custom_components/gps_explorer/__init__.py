@@ -4,6 +4,7 @@ from homeassistant.components import websocket_api, frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.loader import async_get_integration
+from .maps import MapArchiveView
 import logging
 DOMAIN = "gps_explorer"
 
@@ -12,6 +13,7 @@ async def _asset_url(hass):
     return f"/gps_explorer_assets/{integration.version}"
 
 async def async_setup(hass, config):
+    hass.http.register_view(MapArchiveView(hass))
     await hass.http.async_register_static_paths([
         StaticPathConfig(await _asset_url(hass), str(Path(__file__).parent / "web"), False)
     ])

@@ -1,3 +1,5 @@
+import { openOfflineMap } from './offline.js';
+
 const STORAGE_KEY = 'gps-explorer.basemap';
 const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">反馈地图问题</a>';
@@ -110,6 +112,9 @@ function createOsmLayer(options, isPaused) {
 
 export function setupBasemap(map) {
     const mode = document.getElementById('basemap');
+    const offline = document.getElementById('offlineBasemap');
+    const theme = document.getElementById('offlineTheme');
+    const files = document.getElementById('offlineFiles');
     const custom = document.getElementById('customBasemap');
     const urlInput = document.getElementById('tileUrl');
     const attributionInput = document.getElementById('tileAttribution');
@@ -124,7 +129,8 @@ export function setupBasemap(map) {
     } catch {
         // A browser can disable access to local storage.
     }
-    if (['osm', 'custom'].includes(settings.mode)) mode.value = settings.mode;
+    if (['offline', 'osm', 'custom'].includes(settings.mode)) mode.value = settings.mode;
+    if (['light', 'dark', 'streets'].includes(settings.theme)) theme.value = settings.theme;
     urlInput.value = settings.url;
     attributionInput.value = settings.attribution;
     attributionUrlInput.value = settings.attributionUrl;
@@ -132,6 +138,7 @@ export function setupBasemap(map) {
 
     function save(modeValue) {
         settings.mode = modeValue;
+        settings.theme = theme.value;
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
         } catch {
@@ -143,8 +150,16 @@ export function setupBasemap(map) {
         tileLayer?.remove();
         tileLayer = undefined;
         custom.hidden = mode.value !== 'custom';
+        offline.hidden = mode.value !== 'offline';
+        document.getElementById('onlinePrivacy').hidden = !['osm', 'custom'].includes(mode.value);
         status.textContent = '';
         retry.hidden = true;
+        if (mode.value === 'offline') {
+            save('offline');
+            const local = files.files.length ? Array.from(files.files) : null;
+            tileLayer = openOfflineMap(map, local);
+            return;
+        }
         if (mode.value === 'none') {
             save('none');
             return;
@@ -227,6 +242,13 @@ export function setupBasemap(map) {
         layer.addTo(map);
     }
 
+    theme.addEventListener('change', () => save('offline'));
+    document.getElementById('pickMaps').addEventListener('click', () => files.click());
+    files.addEventListener('change', apply);
+    document.getElementById('readMaps').addEventListener('click', () => {
+        files.value = '';
+        apply();
+    });
     mode.addEventListener('change', apply);
     document.getElementById('applyBasemap').addEventListener('click', apply);
     retry.addEventListener('click', apply);

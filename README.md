@@ -15,8 +15,29 @@ Home Assistant 自定义集成，无需 Docker 加载项。
 ## 底图
 
 - **无底图**是默认选项。地图仍可缩放，并显示定位点、轨迹、热力图和查询结果，浏览器停止请求瓦片。
+- **离线矢量地图**支持浅色极简、暗夜黑和彩色街道，优先显示中文地名。地图数据、字体和脚本均可在本地读取。浏览器需支持 WebGL 2。
 - **OpenStreetMap** 使用官方 HTTPS 瓦片、浏览器常规缓存和可见署名。放大时先显示已有的低缩放级别瓦片，新瓦片到达后再更新细节。部分失败时保留可用的底图。如果一批瓦片全部失败，面板会暂停在线请求，可缩小后点击「重试 OSM 底图」。如果服务明确拒绝访问或限制频率（HTTP 401、403、429），面板会切换到无底图。[OpenStreetMap 瓦片使用政策](https://operations.osmfoundation.org/policies/tiles/)
 - **自定义 XYZ 瓦片**支持获准使用的 HTTPS 栅格瓦片，或与 Home Assistant 同源的服务路径。输入含 `{z}`、`{x}` 和 `{y}` 的模板、服务要求的署名及最大原生缩放级别，并按需填写 HTTPS 署名链接。点击「应用自定义底图」。底图设置保存在当前浏览器中，瓦片模板请使用适合公开给浏览器访问的地址。
+
+## 离线地图
+
+1. 准备 `world.pmtiles`（全球概览，0–8 级）和 `asia.pmtiles`（亚洲详图，0–15 级）。两者均使用 Protomaps Basemap v4 数据，三种主题共用同一份地图。只有一个文件时也可打开，界面会提示可用范围。
+2. 在 Home Assistant 配置目录中创建 `gps_explorer_maps`，把地图文件直接放入其中。群晖 Container Manager 用户可查看 HA 容器中 `/config` 映射的宿主机目录。目标文件为 `/config/gps_explorer_maps/world.pmtiles` 和 `/config/gps_explorer_maps/asia.pmtiles`。该目录与 HACS 安装目录分开，更新集成时可继续使用原地图包。
+3. 在「定位分析 → 筛选 → 底图」中选择「离线矢量地图」。使用「读取 HA 地图包」可重新加载刚复制的文件。管理员浏览器通过 HA 按需读取当前视野的数据。外网断开时，设备仍需能访问 HA。
+
+想先在电脑上试用时，点击「选择本机地图包」，同时选择上述两个文件即可。浏览器直接读取文件，本机选择仅在本次打开面板时有效。主题偏好保存在当前浏览器。
+
+### 自行制备或更新地图包
+
+在有足够内存和磁盘空间的电脑上，使用 Python 3.9 或更高版本运行仓库中的制包工具。它从官方源选择 Protomaps v4 构建，优先使用已安装的 `pmtiles`，也可以自动下载并校验固定版本的官方工具。
+
+```sh
+python tools/prepare_maps.py --output gps_explorer_maps
+```
+
+加 `--dry-run` 可根据索引估算体积，加 `--only asia` 或 `--only world` 可单独制备。默认校验并跳过已有的同名包，加 `--replace` 会在新包校验通过后替换旧包。亚洲按地理范围裁剪，包含邻近海域和部分周边地区。放大超过原生级别后仍可缩放，细节以源数据为限。视野跨出亚洲包范围时使用全球概览。
+
+地图数据来自 [Protomaps](https://docs.protomaps.com/basemaps/downloads) 和 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。离线文件由允许区域提取的矢量数据生成。[制包工具说明](https://docs.protomaps.com/pmtiles/cli)
 
 ## 功能
 
@@ -28,8 +49,10 @@ Home Assistant 自定义集成，无需 Docker 加载项。
 
 ## 隐私与限制
 
-定位数据由 Home Assistant 通过管理员 WebSocket 提供给面板。在线瓦片服务会收到瓦片编号、访问 IP 和适用的浏览器来源信息，可据此推断当前浏览区域。无底图模式仍从第三方 CDN 加载 Leaflet 等前端资源。Home Assistant 本地配置保存数据库连接信息，请保护配置备份。
+定位数据由 Home Assistant 通过管理员 WebSocket 提供给面板。离线模式和无底图模式使用集成自带的前端资源，离线读图失败时仅在面板提示。选择在线底图时，瓦片服务会收到瓦片编号、访问 IP 和适用的浏览器来源信息，可据此推断当前浏览区域。Home Assistant 本地配置保存数据库连接信息，请保护配置备份。
 
-地图使用 Web Mercator（EPSG:3857）投影，标准 OSM 底图使用 WGS84 经纬度。源数据为 GCJ-02 或 BD-09 时，请先在本地转换为 WGS84，再与 OSM 或同坐标系的 XYZ 瓦片叠加。坐标系不匹配会造成点位偏移。
+地图使用 Web Mercator（EPSG:3857）投影，离线与 OSM 底图固定使用 WGS84 经纬度。请按原始数据选择「数据源坐标系」。选择 GCJ-02 或 BD-09 后，面板在显示时进行近似转换，数据库保留原始值。
 
 集成支持单实例及单条数据流。多设备应使用独立表或视图。候选停留时长依据采样记录估算。
+
+随集成分发的前端库包括 Leaflet 1.9.4、Leaflet.heat 0.2.0、Leaflet.markercluster 1.5.3、MapLibre GL JS 5.24.2、maplibre-gl-leaflet 0.1.3 和 PMTiles 4.5.0。[开源许可证](custom_components/gps_explorer/web/vendor/licenses)
